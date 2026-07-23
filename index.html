@@ -1,0 +1,1200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>ENTREPRENEURIALISM</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%;
+      background: #0a0a0a;
+      overflow: hidden;
+      font-family: "SF Mono", "Menlo", "Consolas", monospace;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #wrap {
+      width: 100%; height: 100%;
+      display: flex; align-items: center; justify-content: center;
+      background: #050505;
+    }
+    canvas {
+      display: block;
+      max-width: 100vw;
+      max-height: 100vh;
+      background: #111;
+      box-shadow: 0 0 40px rgba(0,0,0,0.8);
+      cursor: none;
+    }
+    #hud {
+      position: fixed;
+      left: 12px; bottom: 12px;
+      color: #666;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    /* name prompt (first visit) */
+    #name-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.72);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+    }
+    #name-overlay.show { display: flex; }
+    #name-card {
+      width: min(340px, calc(100vw - 40px));
+      background: #161616;
+      border: 1px solid #2e2e2e;
+      border-top: 3px solid #ff6b3d;
+      padding: 28px 24px 22px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.55);
+      text-align: center;
+    }
+    #name-card h1 {
+      color: #fff;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      margin-bottom: 8px;
+    }
+    #name-card p {
+      color: #888;
+      font-size: 12px;
+      margin-bottom: 18px;
+      line-height: 1.45;
+    }
+    #name-input {
+      width: 100%;
+      background: #0c0c0c;
+      border: 1px solid #333;
+      color: #fff;
+      font-family: inherit;
+      font-size: 14px;
+      padding: 12px 14px;
+      outline: none;
+      text-align: center;
+      margin-bottom: 14px;
+      transition: border-color 0.15s;
+    }
+    #name-input:focus { border-color: #ff6b3d; }
+    #name-input::placeholder { color: #555; }
+    #name-submit {
+      width: 100%;
+      background: #ff6b3d;
+      color: #0a0a0a;
+      border: none;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      padding: 12px;
+      cursor: pointer;
+      transition: filter 0.15s, transform 0.1s;
+    }
+    #name-submit:hover { filter: brightness(1.08); }
+    #name-submit:active { transform: scale(0.98); }
+
+    /* welcome toast (return visits) */
+    #toast {
+      position: fixed;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-120%);
+      z-index: 90;
+      background: #161616;
+      border: 1px solid #2e2e2e;
+      border-left: 3px solid #ff6b3d;
+      color: #fff;
+      font-size: 13px;
+      letter-spacing: 0.04em;
+      padding: 12px 20px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+      opacity: 0;
+      pointer-events: none;
+      transition: transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1), opacity 0.35s ease;
+      max-width: calc(100vw - 32px);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #toast.show {
+      transform: translateX(-50%) translateY(0);
+      opacity: 1;
+    }
+    #toast .name { color: #ff6b3d; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div id="wrap">
+    <canvas id="game" width="420" height="720"></canvas>
+  </div>
+  <div id="hud">← → or mouse/touch · send balls through the tunnel · clear every yellow tile</div>
+
+  <div id="name-overlay" role="dialog" aria-labelledby="name-title" aria-modal="true">
+    <div id="name-card">
+      <h1 id="name-title">ENTREPRENEURIALISM</h1>
+      <p>What should we call you?</p>
+      <input id="name-input" type="text" maxlength="32" placeholder="Your name" autocomplete="name" autofocus />
+      <button id="name-submit" type="button">CONTINUE</button>
+    </div>
+  </div>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+(() => {
+  // ── player name (cookie) ──
+  const NAME_COOKIE = "entrep_player_name";
+  const COOKIE_DAYS = 365;
+
+  function setCookie(name, value, days) {
+    const maxAge = Math.floor(days * 24 * 60 * 60);
+    // encodeURIComponent keeps spaces/unicode safe in cookie values
+    document.cookie = `${name}=${encodeURIComponent(value)}; max-age=${maxAge}; path=/; SameSite=Lax`;
+  }
+
+  function getCookie(name) {
+    const prefix = name + "=";
+    const parts = document.cookie.split(";");
+    for (let part of parts) {
+      part = part.trim();
+      if (part.startsWith(prefix)) {
+        try {
+          return decodeURIComponent(part.slice(prefix.length));
+        } catch (_) {
+          return part.slice(prefix.length);
+        }
+      }
+    }
+    return null;
+  }
+
+  function showToast(messageHtml, durationMs = 3200) {
+    const toast = document.getElementById("toast");
+    toast.innerHTML = messageHtml;
+    // reflow so re-showing animates again
+    toast.classList.remove("show");
+    void toast.offsetWidth;
+    toast.classList.add("show");
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => toast.classList.remove("show"), durationMs);
+  }
+
+  // ── Grok voice (xAI TTS via local /api/tts proxy) — disabled ──
+  /*
+  let pendingWelcomeAudio = null; // HTMLAudioElement waiting for a user gesture
+  let activeWelcomeAudio = null;
+
+  function unlockPendingWelcomeAudio() {
+    if (!pendingWelcomeAudio) return;
+    const audio = pendingWelcomeAudio;
+    pendingWelcomeAudio = null;
+    audio.play().catch(() => {});
+  }
+
+  // If autoplay is blocked (return visit, no click yet), play on first interaction
+  ["pointerdown", "keydown", "touchstart"].forEach((ev) => {
+    window.addEventListener(ev, unlockPendingWelcomeAudio, { once: false, capture: true });
+  });
+
+  async function speakWelcome(name) {
+    const text = `Welcome ${name}`;
+    try {
+      const res = await fetch("/api/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text,
+          voice_id: "dzgfj9llok8x",
+          language: "en",
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        console.warn("Grok TTS unavailable:", err.error || res.status);
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      if (activeWelcomeAudio) {
+        try { activeWelcomeAudio.pause(); } catch (_) {}
+      }
+      const audio = new Audio(url);
+      activeWelcomeAudio = audio;
+      audio.addEventListener("ended", () => {
+        URL.revokeObjectURL(url);
+        if (activeWelcomeAudio === audio) activeWelcomeAudio = null;
+      });
+      try {
+        await audio.play();
+        pendingWelcomeAudio = null;
+      } catch (err) {
+        // Autoplay blocked — queue until first user gesture
+        pendingWelcomeAudio = audio;
+        console.info("Voice welcome queued until first click/key (autoplay policy)");
+      }
+    } catch (err) {
+      // file:// open or server not running — toast still works silently
+      console.warn("Grok TTS request failed:", err.message || err);
+    }
+  }
+  */
+
+  function welcomePlayer(name) {
+    const safe = name.replace(/[<>&]/g, "");
+    showToast(`Welcome <span class="name">${safe}</span>`);
+    // speakWelcome(safe); // audio disabled
+  }
+
+  function initPlayerName() {
+    const existing = getCookie(NAME_COOKIE);
+    if (existing && existing.trim()) {
+      welcomePlayer(existing.trim());
+      return;
+    }
+
+    const overlay = document.getElementById("name-overlay");
+    const input = document.getElementById("name-input");
+    const submit = document.getElementById("name-submit");
+    overlay.classList.add("show");
+
+    function commit() {
+      const name = (input.value || "").trim().slice(0, 32);
+      if (!name) {
+        input.focus();
+        input.style.borderColor = "#ff6b3d";
+        return;
+      }
+      setCookie(NAME_COOKIE, name, COOKIE_DAYS);
+      overlay.classList.remove("show");
+      // brief delay so the overlay can close first
+      setTimeout(() => welcomePlayer(name), 180);
+    }
+
+    submit.addEventListener("click", commit);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        commit();
+      }
+      // don't let game key handlers steal focus keys
+      e.stopPropagation();
+    });
+    // focus after paint
+    requestAnimationFrame(() => input.focus());
+  }
+
+  initPlayerName();
+
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+
+  // ── layout (matches the video) ──
+  const W = 420;
+  const H = 720;
+  const YELLOW = "#e8d43a";
+  const YELLOW_DOT = "#d4c22e";
+  const BLACK = "#121212";
+  const ORANGE = "#ff6b3d";
+  const BORDER = "#5a5a5a";
+  const BORDER_DIM = "#3a3a3a";
+
+  const PADDLE_Y = H - 70;
+  const FIELD_BOTTOM = Math.floor(H * 0.62); // solid floor of the yellow field
+  const TS = 6; // tile / dot size
+  const COLS = Math.floor(W / TS);
+  const ROWS = Math.floor(FIELD_BOTTOM / TS);
+
+  // L-tunnel cut through the yellow field (empty black path)
+  const TUBE = {
+    // vertical shaft (bottom entrance → up)
+    vx: 48, vw: 36, vy: 210,
+    get vh() { return FIELD_BOTTOM - this.vy; },
+    // horizontal arm
+    hx: 48, hw: 210, hy: 210, hh: 36,
+    get exitX() { return this.hx + this.hw; },
+    get exitY() { return this.hy + this.hh / 2; },
+    get enterX() { return this.vx + this.vw / 2; },
+  };
+
+  const BALL_SPEED = 340;
+  const BALL_R = 5;
+
+  // ── state ──
+  let state = "title"; // title | playing | won | gameover
+  let paddle = { x: W / 2, w: 72, h: 10, targetX: W / 2 };
+  let balls = [];
+  let powerups = [];
+  let particles = [];
+  let tiles = [];      // tiles[row][col] = 1 solid yellow, 0 empty
+  let tilesLeft = 0;
+  let tilesTotal = 0;
+  let score = 0;
+  let best = Number(localStorage.getItem("entrep_best") || 0);
+  let timeAlive = 0;
+  let keys = {};
+  let shake = 0;
+  let titlePhase = 0;
+  let lastTs = 0;
+  let audioCtx = null;
+  let wonFlash = 0;
+
+  // ── audio ──
+  function ensureAudio() {
+    if (!audioCtx) {
+      try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (_) {}
+    }
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+  }
+  function blip(freq, dur = 0.06, type = "square", vol = 0.04) {
+    if (!audioCtx) return;
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = type;
+    o.frequency.value = freq;
+    g.gain.value = vol;
+    g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + dur);
+  }
+
+  // ── helpers ──
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function rand(a, b) { return a + Math.random() * (b - a); }
+  function dist(ax, ay, bx, by) { return Math.hypot(ax - bx, ay - by); }
+
+  /** True if a world point is inside the L-channel interior (open path). */
+  function inTubeInterior(x, y, pad = 0) {
+    const L = TUBE.vx, R = TUBE.vx + TUBE.vw;
+    const top = TUBE.hy, bot = TUBE.hy + TUBE.hh;
+    // vertical shaft (entrance at bottom → up into the elbow)
+    if (x >= L - pad && x <= R + pad && y >= top - pad && y < FIELD_BOTTOM + pad) return true;
+    // horizontal arm (open exit at the right tip)
+    if (x >= L - pad && x <= TUBE.exitX + pad && y >= top - pad && y <= bot + pad) return true;
+    return false;
+  }
+
+  function cellInTube(c, r) {
+    return inTubeInterior(c * TS + TS / 2, r * TS + TS / 2, 0);
+  }
+
+  function buildTiles() {
+    tiles = [];
+    tilesLeft = 0;
+    for (let r = 0; r < ROWS; r++) {
+      const row = [];
+      for (let c = 0; c < COLS; c++) {
+        if (cellInTube(c, r)) {
+          row.push(0);
+        } else {
+          row.push(1);
+          tilesLeft++;
+        }
+      }
+      tiles.push(row);
+    }
+    tilesTotal = tilesLeft;
+  }
+
+  function tileAt(x, y) {
+    if (y < 0 || y >= FIELD_BOTTOM || x < 0 || x >= W) return null;
+    const c = Math.floor(x / TS);
+    const r = Math.floor(y / TS);
+    if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return null;
+    if (!tiles[r][c]) return null;
+    return { c, r };
+  }
+
+  function destroyTile(c, r) {
+    if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return false;
+    if (!tiles[r][c]) return false;
+    tiles[r][c] = 0;
+    tilesLeft--;
+    score += 2;
+    const px = c * TS + TS / 2;
+    const py = r * TS + TS / 2;
+    burst(px, py, YELLOW, 3);
+
+    // occasional power-up drop from destroyed tiles
+    if (Math.random() < 0.012) {
+      spawnPowerup(px, py);
+    }
+
+    if (tilesLeft <= 0) {
+      winGame();
+    }
+    return true;
+  }
+
+  // ── entities ──
+  function spawnBall(x, y, dirX = 0, dirY = -1) {
+    let dx = dirX, dy = dirY;
+    let mag = Math.hypot(dx, dy) || 1;
+    dx /= mag; dy /= mag;
+    // avoid dead-horizontal
+    if (Math.abs(dy) < 0.2) {
+      dy = dy <= 0 ? -0.3 : 0.3;
+      mag = Math.hypot(dx, dy);
+      dx /= mag; dy /= mag;
+    }
+    balls.push({
+      x, y,
+      vx: dx * BALL_SPEED,
+      vy: dy * BALL_SPEED,
+      r: BALL_R,
+      trail: [],
+      cool: 0,       // paddle multi-hit lockout
+      tileCool: 0,   // avoid destroying whole rows in one frame
+      // canBreak: only true once the ball has gone through the tunnel exit
+      // into the yellow field. Balls in the bottom pit never break tiles.
+      canBreak: false,
+    });
+  }
+
+  function setBallDir(ball, dx, dy) {
+    const mag = Math.hypot(dx, dy) || 1;
+    ball.vx = (dx / mag) * BALL_SPEED;
+    ball.vy = (dy / mag) * BALL_SPEED;
+  }
+
+  function setBallAngle(ball, angle) {
+    ball.vx = Math.cos(angle) * BALL_SPEED;
+    ball.vy = Math.sin(angle) * BALL_SPEED;
+  }
+
+  function reflect(ball, nx, ny) {
+    const vdot = ball.vx * nx + ball.vy * ny;
+    if (vdot >= 0) return;
+    ball.vx -= 2 * vdot * nx;
+    ball.vy -= 2 * vdot * ny;
+    setBallDir(ball, ball.vx, ball.vy);
+  }
+
+  function spawnPowerup(x, y, forcedType) {
+    const types = [
+      { type: "x3",   color: "#7dff4a", label: "x3",  weight: 3 },
+      { type: "+3",   color: "#3de8ff", label: "+3",  weight: 4 },
+      { type: "-",    color: "#ff6b3d", label: "−",   weight: 2 },
+      { type: "wide", color: "#e87dff", label: "||3", weight: 2 },
+      { type: "star", color: "#ffc93d", label: "★",   weight: 1 },
+    ];
+    let t;
+    if (forcedType) {
+      t = types.find(p => p.type === forcedType) || types[0];
+    } else {
+      const pool = [];
+      types.forEach(p => { for (let i = 0; i < p.weight; i++) pool.push(p); });
+      t = pool[Math.floor(Math.random() * pool.length)];
+    }
+    powerups.push({
+      x, y,
+      vx: rand(-20, 20),
+      vy: rand(40, 90),
+      r: 12,
+      type: t.type,
+      color: t.color,
+      label: t.label,
+      spin: rand(0, Math.PI * 2),
+      life: 1,
+    });
+  }
+
+  function burst(x, y, color, n = 8) {
+    for (let i = 0; i < n; i++) {
+      const a = rand(0, Math.PI * 2);
+      const s = rand(40, 160);
+      particles.push({
+        x, y,
+        vx: Math.cos(a) * s,
+        vy: Math.sin(a) * s,
+        life: rand(0.2, 0.55),
+        max: 0.55,
+        color,
+        r: rand(1.2, 2.8),
+      });
+    }
+  }
+
+  // ── flow ──
+  function resetGame() {
+    paddle = { x: W / 2, w: 72, h: 10, targetX: W / 2 };
+    balls = [];
+    powerups = [];
+    particles = [];
+    buildTiles();
+    score = 0;
+    timeAlive = 0;
+    shake = 0;
+    wonFlash = 0;
+    // start ball in the pit, angled slightly toward the tunnel
+    spawnBall(W * 0.35, PADDLE_Y - 24, -0.25, -1);
+    state = "playing";
+    ensureAudio();
+    blip(440, 0.08, "square", 0.05);
+  }
+
+  function gameOver() {
+    state = "gameover";
+    if (score > best) {
+      best = score;
+      localStorage.setItem("entrep_best", String(best));
+    }
+    blip(120, 0.3, "sawtooth", 0.06);
+  }
+
+  function winGame() {
+    if (state === "won") return;
+    state = "won";
+    wonFlash = 1.5;
+    score += 500;
+    if (score > best) {
+      best = score;
+      localStorage.setItem("entrep_best", String(best));
+    }
+    blip(660, 0.1, "square", 0.06);
+    setTimeout(() => blip(880, 0.12, "square", 0.06), 100);
+    setTimeout(() => blip(1100, 0.18, "square", 0.06), 220);
+  }
+
+  // ── input ──
+  function setPaddleFromClientX(clientX) {
+    const rect = canvas.getBoundingClientRect();
+    paddle.targetX = (clientX - rect.left) * (W / rect.width);
+  }
+  window.addEventListener("keydown", (e) => {
+    keys[e.code] = true;
+    if (e.code === "Space" || e.code === "Enter") {
+      e.preventDefault();
+      ensureAudio();
+      if (state !== "playing") resetGame();
+    }
+    if (e.code === "KeyR") {
+      ensureAudio();
+      resetGame();
+    }
+  });
+  window.addEventListener("keyup", (e) => { keys[e.code] = false; });
+  canvas.addEventListener("pointerdown", (e) => {
+    ensureAudio();
+    setPaddleFromClientX(e.clientX);
+    if (state !== "playing") resetGame();
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener("pointermove", (e) => setPaddleFromClientX(e.clientX));
+
+  /**
+   * Permanent L-tunnel walls.
+   * Sealed on every side except:
+   *   - bottom entrance (into the pit)
+   *   - open exit tip at the right end of the arm
+   * Balls inside the channel can NEVER touch yellow tiles; the only way
+   * into the tile field is out the open tip.
+   */
+  function collideTubeWalls(b) {
+    const L = TUBE.vx;
+    const R = TUBE.vx + TUBE.vw;
+    const top = TUBE.hy;
+    const bot = TUBE.hy + TUBE.hh;
+    const exitX = TUBE.exitX;
+    const r = b.r;
+
+    // Are we near / inside the channel? If not, skip.
+    const near =
+      (b.x > L - r - 4 && b.x < R + r + 4 && b.y > top - r - 4 && b.y < FIELD_BOTTOM + r + 4) ||
+      (b.x > L - r - 4 && b.x < exitX + r + 4 && b.y > top - r - 4 && b.y < bot + r + 4);
+    if (!near) return;
+
+    // ── vertical shaft walls (from arm bottom down to field floor) ──
+    // left wall of shaft
+    if (b.y >= top && b.y <= FIELD_BOTTOM + r) {
+      if (b.x - r < L && b.x + r > L - 2 && b.x < R) {
+        b.x = L + r;
+        reflect(b, 1, 0);
+      }
+      // right wall of shaft — only BELOW the arm (above that, arm is open to the right)
+      if (b.y > bot) {
+        if (b.x + r > R && b.x - r < R + 2 && b.x > L) {
+          b.x = R - r;
+          reflect(b, -1, 0);
+        }
+      }
+    }
+
+    // ── horizontal arm walls ──
+    // top wall of arm (full length to exit)
+    if (b.x >= L && b.x <= exitX + r) {
+      if (b.y - r < top && b.y + r > top - 2 && b.y < bot) {
+        b.y = top + r;
+        reflect(b, 0, 1);
+      }
+    }
+    // bottom wall of arm — only to the RIGHT of the shaft (shaft is open downward)
+    if (b.x >= R && b.x <= exitX + r) {
+      if (b.y + r > bot && b.y - r < bot + 2 && b.y > top) {
+        b.y = bot - r;
+        reflect(b, 0, -1);
+      }
+    }
+
+    // ── outer elbow: top of shaft left side is closed by arm top (already handled) ──
+    // ceiling just above the arm for x in shaft (ball going up past arm into yellow):
+    // seal the top of the vertical channel at `top` for the left wall area —
+    // actually the arm top already covers x in [L, exitX].
+
+    // ── seal: ball in field cannot enter tube through the walls from outside ──
+    // If ball is just outside a wall and moving into it, bounce off outer face.
+    // Left outer face of shaft:
+    if (b.y > bot && b.y < FIELD_BOTTOM) {
+      if (b.x + r > L && b.x < L && b.vx > 0) {
+        b.x = L - r;
+        reflect(b, -1, 0);
+      }
+      if (b.x - r < R && b.x > R && b.vx < 0) {
+        b.x = R + r;
+        reflect(b, 1, 0);
+      }
+    }
+    // Outer faces of arm (above/below)
+    if (b.x > R && b.x < exitX) {
+      if (b.y + r > top && b.y < top && b.vy > 0) {
+        b.y = top - r;
+        reflect(b, 0, -1);
+      }
+      if (b.y - r < bot && b.y > bot && b.vy < 0) {
+        b.y = bot + r;
+        reflect(b, 0, 1);
+      }
+    }
+
+    // NOTE: right end of arm (x ≈ exitX, y in [top, bot]) is intentionally OPEN —
+    // that is the only exit into the yellow tile field.
+  }
+
+  /**
+   * Permanent ceiling over the pit. Solid everywhere except the tunnel mouth,
+   * so balls can only enter the field via the tunnel (not through cleared holes).
+   */
+  function collideFieldFloor(b) {
+    const inMouth = b.x >= TUBE.vx && b.x <= TUBE.vx + TUBE.vw;
+    // from below (pit → field): bounce unless in mouth
+    if (!inMouth && b.vy < 0 && b.y - b.r < FIELD_BOTTOM && b.y > FIELD_BOTTOM - 40) {
+      b.y = FIELD_BOTTOM + b.r;
+      reflect(b, 0, 1);
+    }
+  }
+
+  /**
+   * Resolve ball vs yellow tiles.
+   * Only runs when the ball is OUTSIDE the tunnel channel.
+   * Destroys only when canBreak (reached the field via the open tip).
+   */
+  function collideTiles(b) {
+    // Inside the tunnel path: never touch tiles (walls handle containment)
+    if (inTubeInterior(b.x, b.y, b.r * 0.5)) return;
+
+    const probes = [
+      [b.x - b.r, b.y],
+      [b.x + b.r, b.y],
+      [b.x, b.y - b.r],
+      [b.x, b.y + b.r],
+      [b.x - b.r * 0.7, b.y - b.r * 0.7],
+      [b.x + b.r * 0.7, b.y - b.r * 0.7],
+      [b.x - b.r * 0.7, b.y + b.r * 0.7],
+      [b.x + b.r * 0.7, b.y + b.r * 0.7],
+    ];
+
+    let hit = null;
+    for (const [px, py] of probes) {
+      // ignore probes that still fall inside the tube
+      if (inTubeInterior(px, py, 0)) continue;
+      const t = tileAt(px, py);
+      if (t) { hit = t; break; }
+    }
+    if (!hit) return;
+
+    const cx = hit.c * TS + TS / 2;
+    const cy = hit.r * TS + TS / 2;
+    const dx = b.x - cx;
+    const dy = b.y - cy;
+
+    if (Math.abs(dx) > Math.abs(dy)) {
+      if (dx > 0) { b.x = (hit.c + 1) * TS + b.r; reflect(b, 1, 0); }
+      else        { b.x = hit.c * TS - b.r;         reflect(b, -1, 0); }
+    } else {
+      if (dy > 0) { b.y = (hit.r + 1) * TS + b.r; reflect(b, 0, 1); }
+      else        { b.y = hit.r * TS - b.r;         reflect(b, 0, -1); }
+    }
+
+    // destroy only after leaving via the open tip into the field
+    if (b.canBreak && b.tileCool <= 0) {
+      destroyTile(hit.c, hit.r);
+      if (Math.random() < 0.45) {
+        const nbs = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]];
+        const n = nbs[Math.floor(Math.random() * nbs.length)];
+        // don't destroy tiles that sit on the tunnel interior
+        const nc = hit.c + n[0], nr = hit.r + n[1];
+        if (!cellInTube(nc, nr)) destroyTile(nc, nr);
+      }
+      b.tileCool = 0.02;
+      blip(480 + rand(0, 200), 0.03, "square", 0.03);
+      shake = Math.min(5, shake + 0.6);
+    } else if (!b.canBreak) {
+      blip(260, 0.02, "square", 0.015);
+    }
+  }
+
+  function bouncePaddle(ball) {
+    const half = paddle.w / 2;
+    const rel = clamp((ball.x - paddle.x) / half, -1, 1);
+    // angle from hit position: center straight up, edges angled out
+    const angle = -Math.PI / 2 + rel * 1.15;
+    setBallAngle(ball, angle);
+    ball.y = PADDLE_Y - paddle.h / 2 - ball.r - 0.5;
+    ball.cool = 0.08;
+    // back in the pit → lose break privilege until next tunnel exit
+    ball.canBreak = false;
+    blip(520 + Math.abs(rel) * 200, 0.04, "square", 0.035);
+    burst(ball.x, ball.y, ORANGE, 4);
+  }
+
+  function updateBall(b, dt) {
+    if (b.cool > 0) b.cool -= dt;
+    if (b.tileCool > 0) b.tileCool -= dt;
+
+    // trail
+    if (!b.trail.length || dist(b.x, b.y, b.trail[b.trail.length - 1].x, b.trail[b.trail.length - 1].y) > 7) {
+      b.trail.push({ x: b.x, y: b.y });
+      if (b.trail.length > 7) b.trail.shift();
+    }
+
+    // integrate — constant velocity, straight line
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+
+    // screen walls
+    if (b.x < b.r) {
+      b.x = b.r;
+      reflect(b, 1, 0);
+    } else if (b.x > W - b.r) {
+      b.x = W - b.r;
+      reflect(b, -1, 0);
+    }
+    if (b.y < b.r + 3) {
+      b.y = b.r + 3;
+      reflect(b, 0, 1);
+    }
+
+    // permanent tunnel channel + pit ceiling (before tiles)
+    collideTubeWalls(b);
+    collideFieldFloor(b);
+
+    // yellow tiles — skipped entirely while inside the tunnel
+    collideTiles(b);
+
+    // Break privilege: ONLY when the ball is free in the field,
+    // which is only reachable by leaving through the open tip.
+    // Pit + tunnel interior → cannot break.
+    if (b.y >= FIELD_BOTTOM || inTubeInterior(b.x, b.y, 1)) {
+      b.canBreak = false;
+    } else {
+      // outside tube, above the pit = in the yellow field
+      b.canBreak = true;
+    }
+
+    // paddle
+    if (b.cool <= 0 && b.vy > 0) {
+      const top = PADDLE_Y - paddle.h / 2;
+      if (
+        b.y + b.r >= top &&
+        b.y - b.r <= top + paddle.h &&
+        b.x > paddle.x - paddle.w / 2 - b.r &&
+        b.x < paddle.x + paddle.w / 2 + b.r
+      ) {
+        bouncePaddle(b);
+        score += 1;
+      }
+    }
+
+    // keep constant speed
+    setBallDir(b, b.vx, b.vy);
+  }
+
+  function applyPowerup(p) {
+    blip(p.type === "-" ? 180 : 720, 0.09, "square", 0.05);
+    burst(p.x, p.y, p.color, 12);
+    score += 5;
+    if (p.type === "+3") {
+      const n = Math.min(3, 45 - balls.length);
+      for (let i = 0; i < n; i++) {
+        const a = -Math.PI / 2 + rand(-0.7, 0.7);
+        spawnBall(paddle.x + rand(-18, 18), PADDLE_Y - 22, Math.cos(a), Math.sin(a));
+      }
+    } else if (p.type === "x3") {
+      const copies = balls.slice(0, Math.min(balls.length, 14));
+      for (const b of copies) {
+        if (balls.length >= 55) break;
+        const base = Math.atan2(b.vy, b.vx);
+        const nb = { x: b.x, y: b.y };
+        spawnBall(nb.x, nb.y, Math.cos(base + 0.4), Math.sin(base + 0.4));
+        balls[balls.length - 1].canBreak = b.canBreak;
+        if (balls.length < 55) {
+          spawnBall(nb.x, nb.y, Math.cos(base - 0.4), Math.sin(base - 0.4));
+          balls[balls.length - 1].canBreak = b.canBreak;
+        }
+      }
+    } else if (p.type === "-") {
+      balls.sort((a, b) => b.y - a.y);
+      const kill = Math.min(balls.length - 1, 2 + Math.floor(Math.random() * 2));
+      for (let i = 0; i < kill && balls.length > 1; i++) {
+        const gone = balls.pop();
+        burst(gone.x, gone.y, ORANGE, 6);
+      }
+      paddle.w = Math.max(40, paddle.w - 10);
+    } else if (p.type === "wide") {
+      paddle.w = Math.min(160, paddle.w + 28);
+    } else if (p.type === "star") {
+      score += 40;
+      // star: brief multi-break — spawn balls already inside the field near exit
+      for (let i = 0; i < 4 && balls.length < 55; i++) {
+        const a = rand(-0.6, 0.6);
+        spawnBall(TUBE.exitX + rand(5, 30), TUBE.exitY + rand(-10, 10), Math.cos(a), Math.sin(a));
+        balls[balls.length - 1].canBreak = true;
+      }
+    }
+  }
+
+  function update(dt) {
+    titlePhase += dt;
+    if (wonFlash > 0) wonFlash -= dt;
+
+    if (state !== "playing") return;
+
+    timeAlive += dt;
+    score += dt * 0.25;
+
+    // paddle
+    if (keys["ArrowLeft"] || keys["KeyA"]) paddle.targetX -= 520 * dt;
+    if (keys["ArrowRight"] || keys["KeyD"]) paddle.targetX += 520 * dt;
+    paddle.targetX = clamp(paddle.targetX, paddle.w / 2 + 4, W - paddle.w / 2 - 4);
+    paddle.x += (paddle.targetX - paddle.x) * Math.min(1, 20 * dt);
+    const baseW = 72;
+    if (paddle.w > baseW) paddle.w += (baseW - paddle.w) * 0.04 * dt;
+
+    // balls
+    for (const b of balls) updateBall(b, dt);
+    const before = balls.length;
+    balls = balls.filter(b => b.y < H + 50);
+    if (balls.length < before) {
+      blip(90, 0.1, "sine", 0.03);
+      shake = Math.min(6, shake + 1.2);
+    }
+    if (balls.length === 0) {
+      gameOver();
+      return;
+    }
+
+    // powerups fall straight down through everything
+    for (const p of powerups) {
+      p.vy += 220 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.spin += dt * 3;
+      p.vx *= 0.99;
+      if (p.y + p.r > PADDLE_Y - paddle.h / 2 &&
+          p.y - p.r < PADDLE_Y + paddle.h &&
+          p.x > paddle.x - paddle.w / 2 - p.r &&
+          p.x < paddle.x + paddle.w / 2 + p.r &&
+          p.vy > 0) {
+        applyPowerup(p);
+        p.life = 0;
+      }
+    }
+    powerups = powerups.filter(p => p.life > 0 && p.y < H + 40);
+
+    // particles
+    for (const pt of particles) {
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.vy += 300 * dt;
+      pt.life -= dt;
+    }
+    particles = particles.filter(p => p.life > 0);
+
+    shake *= 0.88;
+  }
+
+  // ── drawing ──
+  function drawField() {
+    // black background everywhere
+    ctx.fillStyle = BLACK;
+    ctx.fillRect(0, 0, W, H);
+
+    // yellow tiles as dots
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        if (!tiles[r][c]) continue;
+        const x = c * TS;
+        const y = r * TS;
+        // base yellow cell
+        ctx.fillStyle = YELLOW;
+        ctx.fillRect(x, y, TS, TS);
+        // darker inset dot (video look)
+        ctx.fillStyle = YELLOW_DOT;
+        ctx.fillRect(x + 1, y + 1, TS - 3, TS - 3);
+      }
+    }
+
+    // tunnel floor fill (already black from bg, but ensure)
+    ctx.fillStyle = BLACK;
+    ctx.fillRect(TUBE.vx, TUBE.vy, TUBE.vw, FIELD_BOTTOM - TUBE.vy + 1);
+    ctx.fillRect(TUBE.hx, TUBE.hy, TUBE.hw, TUBE.hh);
+    // tip
+    ctx.beginPath();
+    ctx.moveTo(TUBE.exitX - 2, TUBE.hy);
+    ctx.lineTo(TUBE.exitX + 12, TUBE.exitY);
+    ctx.lineTo(TUBE.exitX - 2, TUBE.hy + TUBE.hh);
+    ctx.closePath();
+    ctx.fill();
+
+    // gray double border around tunnel
+    ctx.strokeStyle = BORDER;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(TUBE.vx + 0.5, TUBE.vy + 0.5, TUBE.vw - 1, FIELD_BOTTOM - TUBE.vy - 0.5);
+    ctx.strokeRect(TUBE.hx + 0.5, TUBE.hy + 0.5, TUBE.hw - 1, TUBE.hh - 1);
+
+    ctx.strokeStyle = BORDER_DIM;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(TUBE.vx + 3.5, TUBE.vy + 3.5, TUBE.vw - 7, FIELD_BOTTOM - TUBE.vy - 6);
+    ctx.strokeRect(TUBE.hx + 3.5, TUBE.hy + 3.5, TUBE.hw - 7, TUBE.hh - 7);
+
+    // field bottom edge line (ceiling of the pit), broken at entrance
+    ctx.fillStyle = BORDER;
+    // left of entrance
+    ctx.fillRect(0, FIELD_BOTTOM - 1, TUBE.vx, 2);
+    // right of entrance
+    ctx.fillRect(TUBE.vx + TUBE.vw, FIELD_BOTTOM - 1, W - (TUBE.vx + TUBE.vw), 2);
+  }
+
+  function drawPaddle() {
+    const x = paddle.x - paddle.w / 2;
+    const y = PADDLE_Y - paddle.h / 2;
+    ctx.fillStyle = "rgba(255,107,61,0.22)";
+    ctx.fillRect(x - 2, y - 2, paddle.w + 4, paddle.h + 4);
+    ctx.fillStyle = ORANGE;
+    ctx.fillRect(x, y, paddle.w, paddle.h);
+    ctx.fillStyle = "rgba(255,200,160,0.4)";
+    ctx.fillRect(x, y, paddle.w, 2);
+  }
+
+  function drawBalls() {
+    for (const b of balls) {
+      for (let i = 0; i < b.trail.length; i++) {
+        const t = b.trail[i];
+        const a = ((i + 1) / b.trail.length) * 0.3;
+        ctx.fillStyle = `rgba(255,255,255,${a})`;
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, b.r * (0.35 + a), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = "#fff";
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawPowerups() {
+    for (const p of powerups) {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(Math.sin(p.spin) * 0.12);
+      ctx.fillStyle = p.color + "55";
+      ctx.beginPath();
+      ctx.arc(0, 0, p.r + 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.45)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = "#0a0a0a";
+      ctx.font = "bold 10px monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(p.label, 0, 0.5);
+      ctx.restore();
+    }
+  }
+
+  function drawParticles() {
+    for (const p of particles) {
+      const a = clamp(p.life / p.max, 0, 1);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r * a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawTopBar() {
+    // progress = fraction of tiles cleared
+    const cleared = tilesTotal > 0 ? 1 - tilesLeft / tilesTotal : 0;
+    ctx.fillStyle = "#0a0a0a";
+    ctx.fillRect(0, 0, W, 4);
+    const grad = ctx.createLinearGradient(0, 0, W, 0);
+    grad.addColorStop(0, ORANGE);
+    grad.addColorStop(0.7, "#ffb14a");
+    grad.addColorStop(1, "#fff");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W * cleared, 3);
+  }
+
+  function drawHUD() {
+    if (state !== "playing") return;
+    ctx.fillStyle = "rgba(255,255,255,0.5)";
+    ctx.font = "11px monospace";
+    ctx.textAlign = "left";
+    ctx.fillText(`SCORE ${Math.floor(score)}`, 10, FIELD_BOTTOM + 18);
+    ctx.textAlign = "center";
+    ctx.fillText(`TILES ${tilesLeft}`, W / 2, FIELD_BOTTOM + 18);
+    ctx.textAlign = "right";
+    ctx.fillText(`BALLS ${balls.length}`, W - 10, FIELD_BOTTOM + 18);
+  }
+
+  function drawTitle() {
+    // show the field under a dim overlay
+    ctx.fillStyle = "rgba(0,0,0,0.4)";
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 26px monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("ENTREPRENEURIALISM", W / 2, H * 0.36);
+
+    ctx.fillStyle = "rgba(255,255,255,0.65)";
+    ctx.font = "12px monospace";
+    ctx.fillText("clear every yellow tile", W / 2, H * 0.44);
+    ctx.fillStyle = "rgba(255,255,255,0.4)";
+    ctx.font = "11px monospace";
+    ctx.fillText("the only way in is the tunnel", W / 2, H * 0.49);
+
+    // decorative paddle + ball
+    ctx.fillStyle = "#fff";
+    ctx.beginPath();
+    ctx.arc(W / 2, H * 0.58 + Math.sin(titlePhase * 3) * 6, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = ORANGE;
+    ctx.fillRect(W / 2 - 36, H * 0.64, 72, 10);
+
+    const blink = Math.sin(titlePhase * 4) > 0 ? 1 : 0.3;
+    ctx.globalAlpha = blink;
+    ctx.fillStyle = "#fff";
+    ctx.font = "12px monospace";
+    ctx.fillText("TAP / SPACE TO START", W / 2, H * 0.76);
+    ctx.globalAlpha = 1;
+
+    if (best > 0) {
+      ctx.fillStyle = "rgba(255,255,255,0.35)";
+      ctx.font = "11px monospace";
+      ctx.fillText(`BEST ${Math.floor(best)}`, W / 2, H * 0.82);
+    }
+  }
+
+  function drawGameOver() {
+    ctx.fillStyle = "rgba(0,0,0,0.55)";
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 26px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("BURNED OUT", W / 2, H * 0.38);
+    ctx.fillStyle = ORANGE;
+    ctx.font = "14px monospace";
+    ctx.fillText(`SCORE  ${Math.floor(score)}`, W / 2, H * 0.48);
+    ctx.fillStyle = "rgba(255,255,255,0.55)";
+    ctx.font = "12px monospace";
+    ctx.fillText(`TILES LEFT  ${tilesLeft}`, W / 2, H * 0.54);
+    ctx.fillText(`BEST  ${Math.floor(best)}`, W / 2, H * 0.59);
+    const blink = Math.sin(titlePhase * 4) > 0 ? 1 : 0.3;
+    ctx.globalAlpha = blink;
+    ctx.fillStyle = "#fff";
+    ctx.fillText("TAP / SPACE TO TRY AGAIN", W / 2, H * 0.72);
+    ctx.globalAlpha = 1;
+  }
+
+  function drawWin() {
+    ctx.fillStyle = "rgba(0,0,0,0.5)";
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 26px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("YOU SCALED", W / 2, H * 0.38);
+    ctx.fillStyle = ORANGE;
+    ctx.font = "14px monospace";
+    ctx.fillText(`SCORE  ${Math.floor(score)}`, W / 2, H * 0.48);
+    ctx.fillStyle = "rgba(255,255,255,0.55)";
+    ctx.font = "12px monospace";
+    ctx.fillText("every tile gone. for now.", W / 2, H * 0.56);
+    const blink = Math.sin(titlePhase * 4) > 0 ? 1 : 0.3;
+    ctx.globalAlpha = blink;
+    ctx.fillStyle = "#fff";
+    ctx.fillText("TAP / SPACE TO PLAY AGAIN", W / 2, H * 0.72);
+    ctx.globalAlpha = 1;
+  }
+
+  function render() {
+    ctx.save();
+    if (shake > 0.2) {
+      ctx.translate(rand(-shake, shake), rand(-shake, shake));
+    }
+
+    // on title, still show a fresh field
+    if (state === "title" && tiles.length === 0) buildTiles();
+
+    drawField();
+    drawPowerups();
+    drawBalls();
+    drawParticles();
+    drawPaddle();
+    drawTopBar();
+    drawHUD();
+
+    if (state === "title") drawTitle();
+    if (state === "gameover") drawGameOver();
+    if (state === "won") drawWin();
+
+    ctx.strokeStyle = "#2a2a2a";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, W - 2, H - 2);
+    ctx.restore();
+  }
+
+  function frame(ts) {
+    if (!lastTs) lastTs = ts;
+    let dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+    dt = Math.min(0.033, dt);
+    update(dt);
+    render();
+    requestAnimationFrame(frame);
+  }
+
+  buildTiles();
+  requestAnimationFrame(frame);
+})();
+  </script>
+</body>
+</html>
